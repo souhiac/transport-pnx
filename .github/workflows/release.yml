@@ -1,0 +1,89 @@
+name: Release Transport
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          manifest_version="$(awk -F ': ' '$1 == "version" {gsub(/"/, "", $2); print $2; exit}' src/main/resources/plugin.yml)"
+          gradle_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' build.gradle.kts | head -n 1)"
+          if [[ -z "$manifest_version" || "$manifest_version" != "$gradle_version" ]]; then
+            echo "Version mismatch: plugin.yml=$manifest_version build.gradle.kts=$gradle_version" >&2
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            version="${tag#v}"
+            if [[ "$version" != "$manifest_version" ]]; then
+              echo "Tag $tag does not match declared version $manifest_version" >&2
+              exit 1
+            fi
+            release=true
+          else
+            version="$manifest_version"
+            tag="v${version}"
+            release=false
+            if [[ ! "$BEFORE" =~ ^0+$ ]] && git diff --name-only "$BEFORE" "$GITHUB_SHA" -- src/main/resources/plugin.yml build.gradle.kts | grep -Eq '^(src/main/resources/plugin.yml|build.gradle.kts)$'; then
+              release=true
+            fi
+          fi
+
+          create_tag=false
+          if [[ "$release" == true ]] && ! git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null 2>&1; then
+            create_tag=true
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "create_tag=$create_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Create release tag
+        if: steps.meta.outputs.release == 'true' && steps.meta.outputs.create_tag == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "${{ steps.meta.outputs.tag }}" "$GITHUB_SHA"
+          git push origin "${{ steps.meta.outputs.tag }}"
+
+      - name: Set up Java 21
+        if: steps.meta.outputs.release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: gradle
+
+      - name: Build plugin
+        if: steps.meta.outputs.release == 'true'
+        run: ./gradlew --no-daemon clean assemble
+
+      - name: Publish GitHub release
+        if: steps.meta.outputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: build/libs/transport-pnx-${{ steps.meta.outputs.version }}.jar
