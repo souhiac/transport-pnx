@@ -1,0 +1,7 @@
+name: transport-pnx
+version: 1.0.0-SNAPSHOT
+main: souhi.transport.pnx.TransportPlugin
+api: ["3.0.6"]
+load: POSTWORLD
+author: Zwuiix-cmd
+description: Encrypted TCP transport backend for PowerNukkitX

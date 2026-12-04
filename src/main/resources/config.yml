@@ -1,0 +1,13 @@
+# Must match the secret-key configured in transport-wd.
+secret-key: "change-me"
+
+# Keep this port reachable only from the trusted Waterdog proxy.
+bind-address: 0.0.0.0
+port: 19134
+max-frame-bytes: 2097152
+handshake-timeout-seconds: 5
+tcp-no-delay: true
+
+# PNX's proxy auth hook is global. Disable public/native client listeners when using it.
+allow-unsigned-proxy-login: true
+disable-native-network: true
